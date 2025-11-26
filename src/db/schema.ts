@@ -6,11 +6,11 @@ import {
   json,
   pgEnum,
 } from "drizzle-orm/pg-core";
-import { drizzle } from "drizzle-orm/node-postgres";
+import { getDatabase } from "@/lib/database";
 
 import type { UIMessage } from "ai";
 
-export const db = drizzle(process.env.DATABASE_URL!);
+export const db = getDatabase();
 
 export const appsTable = pgTable("apps", {
   id: uuid("id").primaryKey().defaultRandom(),

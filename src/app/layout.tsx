@@ -6,6 +6,8 @@ import { stackServerApp } from "@/auth/stack-auth";
 import { ThemeProvider } from "@/components/theme-provider";
 import { Toaster } from "sonner";
 import { cn } from "@/lib/utils";
+// Import error handling to set up global handlers
+import "@/lib/error-handling";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",

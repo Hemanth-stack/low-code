@@ -1,0 +1,166 @@
+# Self-Contained Adorable Local Deployment
+# Hybrid approach: Local infrastructure + Anthropic AI (your subscription)
+version: '3.8'
+
+services:
+  # PostgreSQL Database
+  postgres:
+    image: postgres:15-alpine
+    container_name: adorable-db
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_DB: adorable_db
+      POSTGRES_USER: adorable
+      POSTGRES_PASSWORD: adorable_local_pass
+      POSTGRES_HOST_AUTH_METHOD: trust
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./database/init:/docker-entrypoint-initdb.d
+    restart: unless-stopped
+    networks:
+      - adorable-net
+
+  # Redis Cache & Session Store
+  redis:
+    image: redis:7-alpine
+    container_name: adorable-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    restart: unless-stopped
+    networks:
+      - adorable-net
+
+  # Local Authentication Server
+  auth-server:
+    build: 
+      context: ./services/auth-server
+      dockerfile: Dockerfile
+    container_name: adorable-auth
+    ports:
+      - "3001:3001"
+    environment:
+      - DATABASE_URL=postgresql://adorable:adorable_local_pass@postgres:5432/adorable_db
+      - REDIS_URL=redis://redis:6379
+      - JWT_SECRET=adorable-local-jwt-secret-key
+      - SESSION_SECRET=adorable-local-session-secret
+      - NODE_ENV=local
+    depends_on:
+      - postgres
+      - redis
+    restart: unless-stopped
+    networks:
+      - adorable-net
+
+  # Local File System Service
+  filesystem-server:
+    build:
+      context: ./services/filesystem-server
+      dockerfile: Dockerfile
+    container_name: adorable-fs
+    ports:
+      - "3002:3002"
+    volumes:
+      - fs-storage:/app/storage
+      - ./workspace:/app/workspace
+    environment:
+      - STORAGE_PATH=/app/storage
+      - WORKSPACE_PATH=/app/workspace
+      - NODE_ENV=local
+    restart: unless-stopped
+    networks:
+      - adorable-net
+
+  # Main Application (using your Anthropic subscription)
+  adorable-app:
+    build:
+      context: .
+      dockerfile: Dockerfile.local
+    container_name: adorable-main
+    ports:
+      - "3000:3000"
+    environment:
+      - NODE_ENV=local
+      - DATABASE_URL=postgresql://adorable:adorable_local_pass@postgres:5432/adorable_db
+      - REDIS_URL=redis://redis:6379
+      - AUTH_SERVICE_URL=http://auth-server:3001
+      - FS_SERVICE_URL=http://filesystem-server:3002
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
+      - AI_PROVIDER=anthropic
+      - AI_MODEL_CHAT=claude-3-5-sonnet-20241022
+      - AI_MODEL_CODE=claude-3-5-sonnet-20241022
+      - AI_MODEL_ASSISTANT=claude-3-haiku-20240307
+      - FREESTYLE_API_KEY=${FREESTYLE_API_KEY}
+      - NEXT_PUBLIC_AUTH_URL=http://localhost:3001
+      - NEXT_PUBLIC_APP_URL=http://localhost:3000
+      - PREVIEW_DOMAIN=localhost:3000
+    volumes:
+      - ./workspace:/app/workspace
+    depends_on:
+      - postgres
+      - redis
+      - auth-server
+      - filesystem-server
+    restart: unless-stopped
+    networks:
+      - adorable-net
+
+  # Development Tools Container
+  dev-tools:
+    image: dpage/pgadmin4:latest
+    container_name: adorable-dev-tools
+    ports:
+      - "8080:80"
+    environment:
+      - PGADMIN_DEFAULT_EMAIL=admin@adorable.local
+      - PGADMIN_DEFAULT_PASSWORD=admin123
+      - PGADMIN_DISABLE_POSTFIX=true
+    depends_on:
+      - postgres
+    restart: unless-stopped
+    networks:
+      - adorable-net
+    profiles:
+      - dev
+
+  # Optional: Local Ollama for offline AI capabilities (fallback)
+  ollama:
+    image: ollama/ollama:latest
+    container_name: adorable-ai-local
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama-data:/root/.ollama
+    environment:
+      - OLLAMA_MODELS=/root/.ollama/models
+    restart: unless-stopped
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    networks:
+      - adorable-net
+    profiles:
+      - offline
+
+volumes:
+  postgres-data:
+    driver: local
+  redis-data:
+    driver: local
+  ollama-data:
+    driver: local
+  fs-storage:
+    driver: local
+
+networks:
+  adorable-net:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.20.0.0/16

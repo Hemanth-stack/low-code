@@ -5,6 +5,7 @@ import { MessageList } from "@mastra/core/agent";
 import { builderAgent } from "@/mastra/agents/builder";
 import { morphTool } from "@/tools/morph-tool";
 import { FreestyleDevServerFilesystem } from "freestyle-sandboxes";
+import { withRetry } from "@/lib/error-handling";
 
 export interface AIStreamOptions {
   threadId: string;

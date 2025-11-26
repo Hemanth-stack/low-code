@@ -1,13 +1,20 @@
 import { createTool } from "@mastra/core/tools";
 import { z } from "zod";
-
-import OpenAI from "openai";
+import { Anthropic } from "@anthropic-ai/sdk";
 import { FreestyleDevServerFilesystem } from "freestyle-sandboxes";
 
-const openai = new OpenAI({
-  apiKey: process.env.MORPH_API_KEY,
-  baseURL: "https://api.morphllm.com/v1",
+// Use Anthropic as primary AI service (since you have subscription)
+// Fallback to local OpenAI-compatible if needed
+const anthropic = new Anthropic({
+  apiKey: process.env.ANTHROPIC_API_KEY || "",
 });
+
+// Optional: Keep OpenAI client as fallback for specific use cases
+const useOpenAI = process.env.MORPH_API_KEY || process.env.OPENAI_API_KEY;
+const openai = useOpenAI ? new (await import("openai")).default({
+  apiKey: useOpenAI,
+  baseURL: process.env.OPENAI_BASE_URL || "https://api.openai.com/v1",
+}) : null;
 
 export const morphTool = (fs: FreestyleDevServerFilesystem) =>
   createTool({
@@ -38,22 +45,65 @@ export const morphTool = (fs: FreestyleDevServerFilesystem) =>
           `File not found: ${target_file}. Error message: ${error instanceof Error ? error.message : String(error)}`
         );
       }
-      const response = await openai.chat.completions.create({
-        model: "morph-v3-large",
-        messages: [
-          {
-            role: "user",
-            content: `<instruction>${instructions}</instruction>\n<code>${file}</code>\n<update>${editSnippet}</update>`,
-          },
-        ],
-      });
 
-      const finalCode = response.choices[0].message.content;
+      try {
+        // Use Anthropic Claude as primary AI for code editing
+        const response = await anthropic.messages.create({
+          model: "claude-3-5-sonnet-20241022",
+          max_tokens: 4096,
+          messages: [
+            {
+              role: "user",
+              content: `You are an expert code editor. Apply the following edit to the code file.
 
-      if (!finalCode) {
-        throw new Error("No code returned from Morph API.");
+<instruction>${instructions}</instruction>
+
+<original_code>
+${file}
+</original_code>
+
+<edit_instructions>
+${editSnippet}
+</edit_instructions>
+
+Please return only the complete updated code file with the edits applied. Do not include any explanations or markdown formatting.`,
+            },
+          ],
+        });
+
+        const editedContent = response.content[0].type === 'text' ? response.content[0].text : '';
+        
+        if (!editedContent) {
+          throw new Error("No content returned from Claude");
+        }
+
+        await fs.writeFile(target_file, editedContent);
+        return `Successfully applied edit to ${target_file}: ${instructions}`;
+      } catch (anthropicError) {
+        console.warn("Anthropic API failed, trying OpenAI fallback:", anthropicError);
+        
+        // Fallback to OpenAI if available
+        if (openai) {
+          const response = await openai.chat.completions.create({
+            model: "gpt-4",
+            messages: [
+              {
+                role: "user",
+                content: `<instruction>${instructions}</instruction>\n<code>${file}</code>\n<update>${editSnippet}</update>`,
+              },
+            ],
+          });
+
+          const editedContent = response.choices[0]?.message?.content;
+          if (!editedContent) {
+            throw new Error("No content returned from OpenAI");
+          }
+
+          await fs.writeFile(target_file, editedContent);
+          return `Successfully applied edit to ${target_file}: ${instructions}`;
+        } else {
+          throw new Error(`Failed to apply edit: ${anthropicError}`);
+        }
       }
-      // Write to file or return to your application
-      await fs.writeFile(target_file, finalCode);
     },
   });
