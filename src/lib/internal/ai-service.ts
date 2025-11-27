@@ -6,6 +6,7 @@ import { builderAgent } from "@/mastra/agents/builder";
 import { morphTool } from "@/tools/morph-tool";
 import { FreestyleDevServerFilesystem } from "freestyle-sandboxes";
 import { withRetry } from "@/lib/error-handling";
+import { tokenTracker, estimatePromptTokens } from "@/lib/token-monitor";
 
 export interface AIStreamOptions {
   threadId: string;
@@ -104,12 +105,12 @@ export class AIService {
       threadId: appId,
     });
 
-    const stream = await agent.stream([], {
+    const stream = await createStreamWithRetry(agent, [], {
       threadId: appId,
       resourceId: appId,
       maxSteps: options?.maxSteps ?? 100,
       maxRetries: options?.maxRetries ?? 0,
-      maxOutputTokens: options?.maxOutputTokens ?? 64000,
+      maxOutputTokens: options?.maxOutputTokens ?? 4096, // ✅ Reduced from 64000 to 4096
       toolsets: {
         ...(process.env.MORPH_API_KEY
           ? {
@@ -221,3 +222,35 @@ export class AIService {
     }
   }
 }
+
+/**
+ * Enhanced Agent Configuration with Token Optimization
+ */
+
+  // Wrap agent streaming with rate limit handling
+  export const createStreamWithRetry = async (agent: Agent, messages: any[], options: any) => {
+    // 🚀 Pre-flight token check
+    const estimatedTokens = estimatePromptTokens(
+      agent.instructions || "",
+      messages,
+      Object.keys(options.toolsets || {})
+    );
+    
+    console.log(`📊 Estimated tokens: ${estimatedTokens}`);
+    
+    // Wait if we would exceed rate limits
+    await tokenTracker.waitIfNeeded(estimatedTokens);
+    
+    return withRetry(async () => {
+      const stream = await agent.stream(messages, options);
+      
+      // Record usage after successful call
+      tokenTracker.recordUsage(estimatedTokens);
+      
+      return stream;
+    }, {
+      maxRetries: 3,
+      baseDelay: 2000,
+      maxDelay: 60000,
+    });
+  };

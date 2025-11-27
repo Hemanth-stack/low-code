@@ -14,7 +14,7 @@ export function getMemory(): Memory {
   if (!memory) {
     memory = new Memory({
       options: {
-        lastMessages: 1000,
+        lastMessages: 5, // ✅ Reduced from 1000 to 5 to prevent token explosion
         semanticRecall: false,
         threads: {
           generateTitle: true,

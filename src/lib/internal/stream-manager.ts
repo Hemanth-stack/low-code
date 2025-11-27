@@ -249,7 +249,7 @@ export async function sendMessageWithStreaming(
       resourceId: appId,
       maxSteps: 100,
       maxRetries: 0,
-      maxOutputTokens: 64000,
+      maxOutputTokens: 4096, // ✅ Fixed from 64000 to 4096
       async onChunk() {
         if (Date.now() - lastKeepAlive > 5000) {
           lastKeepAlive = Date.now();

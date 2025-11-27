@@ -42,7 +42,7 @@ export class AnthropicAIService {
     messages: Array<{ role: "user" | "assistant" | "system"; content: string }>,
     options: Partial<AIStreamOptions> = {}
   ): Promise<AIResponse> {
-    const modelName = process.env.AI_MODEL_CHAT || "claude-3-5-sonnet-20241022";
+    const modelName = process.env.AI_MODEL_CHAT || "claude-sonnet-4-5-20250929";
     
     return withRetry(async () => {
       const stream = await streamText({
@@ -74,7 +74,7 @@ export class AnthropicAIService {
     } = {}
   ): Promise<string> {
     const {
-      model = process.env.AI_MODEL_ASSISTANT || "claude-3-haiku-20240307",
+      model = process.env.AI_MODEL_ASSISTANT || "claude-haiku-4-5-20251001",
       maxTokens = 4096,
       temperature = 0.7,
     } = options;
@@ -103,6 +103,46 @@ export class AnthropicAIService {
     }
   }
 
+  // 🚀 OPTIMIZATION: Add rate limiting to this service too
+  static async generateWithAnthropicRetry(
+    prompt: string,
+    options: {
+      model?: string;
+      maxTokens?: number;
+      temperature?: number;
+    } = {}
+  ): Promise<string> {
+    const {
+      model = process.env.AI_MODEL_ASSISTANT || "claude-haiku-4-5-20251001",
+      maxTokens = 4096,
+      temperature = 0.7,
+    } = options;
+
+    return withRetry(async () => {
+      const response = await anthropicClient.messages.create({
+        model,
+        max_tokens: maxTokens,
+        temperature,
+        messages: [
+          {
+            role: "user",
+            content: prompt,
+          },
+        ],
+      });
+
+      const content = response.content[0];
+      if (content.type === "text") {
+        return content.text;
+      }
+      throw new Error("Unexpected response format from Anthropic");
+    }, {
+      maxRetries: 3,
+      baseDelay: 1000,
+      maxDelay: 60000,
+    });
+  }
+
   /**
    * Main method for AI interactions using Anthropic
    */
@@ -123,9 +163,12 @@ export class AnthropicAIService {
       previousMessages = [],
     } = context;
 
+    // 🚀 OPTIMIZATION: Limit previous messages to prevent token explosion
+    const recentMessages = previousMessages.slice(-5); // Only keep last 5 messages
+    
     const messages = [
       { role: "system" as const, content: systemPrompt },
-      ...previousMessages,
+      ...recentMessages, // 🚀 Use limited messages instead of all
       { role: "user" as const, content: message },
     ];
 
@@ -159,7 +202,7 @@ export class AnthropicAIService {
       .map((msg) => `${msg.role}: ${msg.content}`)
       .join("\n\n");
     
-    return this.generateWithAnthropic(prompt, options);
+    return this.generateWithAnthropicRetry(prompt, options);
   }
 }
 

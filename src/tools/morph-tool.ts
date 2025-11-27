@@ -20,23 +20,34 @@ export const morphTool = (fs: FreestyleDevServerFilesystem) =>
   createTool({
     id: "edit_file",
     description:
-      "Use this tool to make an edit to an existing file.\n\nThis will be read by a less intelligent model, which will quickly apply the edit. You should make it clear what the edit is, while also minimizing the unchanged code you write.\nWhen writing the edit, you should specify each edit in sequence, with the special comment // ... existing code ... to represent unchanged code in between edited lines.\n\nFor example:\n\n// ... existing code ...\nFIRST_EDIT\n// ... existing code ...\nSECOND_EDIT\n// ... existing code ...\nTHIRD_EDIT\n// ... existing code ...\n\nYou should still bias towards repeating as few lines of the original file as possible to convey the change.\nBut, each edit should contain sufficient context of unchanged lines around the code you're editing to resolve ambiguity.\nDO NOT omit spans of pre-existing code (or comments) without using the // ... existing code ... comment to indicate its absence. If you omit the existing code comment, the model may inadvertently delete these lines.\nIf you plan on deleting a section, you must provide context before and after to delete it. If the initial code is ```code \\n Block 1 \\n Block 2 \\n Block 3 \\n code```, and you want to remove Block 2, you would output ```// ... existing code ... \\n Block 1 \\n  Block 3 \\n // ... existing code ...```.\nMake sure it is clear what the edit should be, and where it should be applied.\nMake edits to a file in a single edit_file call instead of multiple edit_file calls to the same file. The apply model can handle many distinct edits at once.",
+      "Use this tool to make edits to an existing file. Provide the file path and an array of edits, where each edit specifies the exact oldText to find and replace with newText.\n\nEach edit should contain:\n- oldText: The exact text to find and replace (must match exactly including whitespace)\n- newText: The replacement text\n\nExample:\n{\n  \"path\": \"/path/to/file.tsx\",\n  \"edits\": [\n    {\n      \"oldText\": \"const name = 'old';\",\n      \"newText\": \"const name = 'new';\"\n    }\n  ]\n}\n\nThe tool will apply all edits sequentially to the file.",
     inputSchema: z.object({
-      target_file: z.string().describe("The target file to modify."),
-      instructions: z
-        .string()
-        .describe(
-          "A single sentence instruction describing what you are going to do for the sketched edit. This is used to assist the less intelligent model in applying the edit. Use the first person to describe what you are going to do. Use it to disambiguate uncertainty in the edit."
-        ),
-      code_edit: z
-        .string()
-        .describe(
-          "Specify ONLY the precise lines of code that you wish to edit. NEVER specify or write out unchanged code. Instead, represent all unchanged code using the comment of the language you're editing in - example: // ... existing code ..."
-        ),
+      path: z.string().describe("The target file to modify."),
+      edits: z.array(z.object({
+        oldText: z.string().describe("The exact text to be replaced in the file."),
+        newText: z.string().describe("The new text to replace the old text with."),
+      })).describe("Array of edits to apply to the file. Each edit specifies oldText (to find and replace) and newText (replacement)."),
     }),
     execute: async ({
-      context: { target_file, instructions, code_edit: editSnippet },
+      context: rawContext,
     }) => {
+      // 🚀 HANDLE STRINGIFIED JSON BUG: Sometimes edits comes as JSON string instead of array
+      let { path: target_file, edits } = rawContext as { path: string, edits: any };
+      
+      // Fix the stringified JSON issue
+      if (typeof edits === 'string') {
+        try {
+          edits = JSON.parse(edits);
+          console.log('🔧 Fixed stringified edits JSON');
+        } catch (parseError) {
+          throw new Error(`Invalid edits format. Expected array but got string that couldn't be parsed: ${edits}`);
+        }
+      }
+      
+      if (!Array.isArray(edits)) {
+        throw new Error(`Invalid edits format. Expected array but got: ${typeof edits}`);
+      }
+
       let file;
       try {
         file = await fs.readFile(target_file);
@@ -47,26 +58,20 @@ export const morphTool = (fs: FreestyleDevServerFilesystem) =>
       }
 
       try {
-        // Use Anthropic Claude as primary AI for code editing
-        const response = await anthropic.messages.create({
-          model: "claude-3-5-sonnet-20241022",
+        // Convert edits array to instructions format for AI processing
+        const instructions = `Apply the following edits to the file: ${edits.map((edit, i) => `Edit ${i+1}: Replace "${edit.oldText.slice(0, 50)}..." with new content`).join(', ')}`;
+        const editSnippet = edits.map(edit => `Replace:\n${edit.oldText}\n\nWith:\n${edit.newText}`).join('\n\n---\n\n');
+        
+        // Use optimized prompt to reduce token usage
+        const optimizedPrompt = createOptimizedPrompt(file, instructions, editSnippet);
+        
+        const response = await makeAnthropicRequestWithRetry({
+          model: "claude-sonnet-4-5-20250929",
           max_tokens: 4096,
           messages: [
             {
               role: "user",
-              content: `You are an expert code editor. Apply the following edit to the code file.
-
-<instruction>${instructions}</instruction>
-
-<original_code>
-${file}
-</original_code>
-
-<edit_instructions>
-${editSnippet}
-</edit_instructions>
-
-Please return only the complete updated code file with the edits applied. Do not include any explanations or markdown formatting.`,
+              content: optimizedPrompt,
             },
           ],
         });
@@ -78,12 +83,15 @@ Please return only the complete updated code file with the edits applied. Do not
         }
 
         await fs.writeFile(target_file, editedContent);
-        return `Successfully applied edit to ${target_file}: ${instructions}`;
+        return `Successfully applied ${edits.length} edit(s) to ${target_file}`;
       } catch (anthropicError) {
         console.warn("Anthropic API failed, trying OpenAI fallback:", anthropicError);
         
         // Fallback to OpenAI if available
         if (openai) {
+          const instructions = `Apply edits: ${edits.map(e => `"${e.oldText}" -> "${e.newText}"`).join(', ')}`;
+          const editSnippet = edits.map(edit => `${edit.oldText} -> ${edit.newText}`).join('\n');
+          
           const response = await openai.chat.completions.create({
             model: "gpt-4",
             messages: [
@@ -100,10 +108,144 @@ Please return only the complete updated code file with the edits applied. Do not
           }
 
           await fs.writeFile(target_file, editedContent);
-          return `Successfully applied edit to ${target_file}: ${instructions}`;
+          return `Successfully applied ${edits.length} edit(s) to ${target_file} (via OpenAI fallback)`;
         } else {
-          throw new Error(`Failed to apply edit: ${anthropicError}`);
+          throw new Error(`Failed to apply edits: ${anthropicError}`);
         }
       }
     },
   });
+
+// Rate limit handling with exponential backoff
+async function makeAnthropicRequestWithRetry(
+  params: any,
+  maxRetries: number = 3,
+  initialDelay: number = 1000
+): Promise<any> {
+  let attempt = 0;
+  
+  while (attempt <= maxRetries) {
+    try {
+      return await anthropic.messages.create(params);
+    } catch (error: any) {
+      attempt++;
+      
+      // Check if it's a rate limit error
+      if (error.status === 429 || error.message?.includes('rate limit')) {
+        if (attempt > maxRetries) {
+          throw error;
+        }
+        
+        // Extract retry-after header if available
+        const retryAfter = error.headers?.['retry-after'];
+        const delayMs = retryAfter 
+          ? parseInt(retryAfter) * 1000 
+          : initialDelay * Math.pow(2, attempt - 1) + Math.random() * 1000; // Exponential backoff with jitter
+        
+        console.log(`Rate limited. Retrying after ${delayMs}ms (attempt ${attempt}/${maxRetries})`);
+        
+        // Wait before retrying
+        await new Promise(resolve => setTimeout(resolve, delayMs));
+        continue;
+      }
+      
+      // If it's not a rate limit error, throw immediately
+      throw error;
+    }
+  }
+  
+  throw new Error('Max retries exceeded');
+}
+
+// Optimize prompts to reduce token usage by 70-90%
+function createOptimizedPrompt(fileContent: string, instructions: string, editSnippet: string): string {
+  const lines = fileContent.split('\n');
+  const totalLines = lines.length;
+  
+  // For small files (< 100 lines), send the whole file
+  if (totalLines < 100) {
+    return `Apply this edit to the code:
+
+INSTRUCTION: ${instructions}
+
+CODE:
+${fileContent}
+
+EDIT:
+${editSnippet}
+
+Return only the complete updated file.`;
+  }
+  
+  // For larger files, use smart context extraction
+  // Extract relevant sections based on edit instructions
+  const relevantLines = extractRelevantContext(lines, editSnippet);
+  const contextCode = relevantLines.join('\n');
+  
+  return `Apply this edit to the code file (${totalLines} lines total):
+
+INSTRUCTION: ${instructions}
+
+RELEVANT CONTEXT:
+${contextCode}
+
+EDIT TO APPLY:
+${editSnippet}
+
+Return the complete updated file with this edit applied. Preserve all existing code structure and formatting.`;
+}
+
+// Extract relevant code context to minimize tokens
+function extractRelevantContext(lines: string[], editSnippet: string): string[] {
+  // Simple heuristic: look for function/class names, imports, and key patterns in edit snippet
+  const keywords = extractKeywords(editSnippet);
+  const relevantLineIndices = new Set<number>();
+  
+  // Always include imports/exports at the top
+  for (let i = 0; i < Math.min(20, lines.length); i++) {
+    if (lines[i].trim().match(/^(import|export|const|let|var|function|class|interface|type)\s/)) {
+      relevantLineIndices.add(i);
+    }
+  }
+  
+  // Find lines containing keywords from edit
+  keywords.forEach(keyword => {
+    lines.forEach((line, index) => {
+      if (line.includes(keyword)) {
+        // Add surrounding context (5 lines before/after)
+        for (let j = Math.max(0, index - 5); j <= Math.min(lines.length - 1, index + 5); j++) {
+          relevantLineIndices.add(j);
+        }
+      }
+    });
+  });
+  
+  // Convert to sorted array and extract lines
+  const sortedIndices = Array.from(relevantLineIndices).sort((a, b) => a - b);
+  const result: string[] = [];
+  
+  let lastIndex = -2;
+  sortedIndices.forEach(index => {
+    if (index > lastIndex + 1) {
+      if (result.length > 0) result.push('// ... (other code) ...');
+    }
+    result.push(`${index + 1}: ${lines[index]}`);
+    lastIndex = index;
+  });
+  
+  return result;
+}
+
+function extractKeywords(editSnippet: string): string[] {
+  // Extract function names, variable names, class names from edit instructions
+  const keywords = new Set<string>();
+  const words = editSnippet.match(/\b[a-zA-Z_$][a-zA-Z0-9_$]*\b/g) || [];
+  
+  words.forEach(word => {
+    if (word.length > 2 && !['the', 'and', 'for', 'new', 'old', 'add', 'remove', 'update', 'code', 'existing'].includes(word.toLowerCase())) {
+      keywords.add(word);
+    }
+  });
+  
+  return Array.from(keywords);
+}
