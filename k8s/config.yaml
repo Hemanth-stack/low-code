@@ -1,0 +1,30 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: adorable-config
+  namespace: adorable-system
+data:
+  # Database Configuration
+  POSTGRES_DB: adorable_db
+  POSTGRES_USER: adorable
+  
+  # Redis Configuration
+  REDIS_URL: redis://redis:6379
+  
+  # Application Configuration
+  NODE_ENV: production
+  AI_PROVIDER: anthropic
+  AI_MODEL_CHAT: claude-3-5-sonnet-20241022
+  AI_MODEL_CODE: claude-3-5-sonnet-20241022
+  AI_MODEL_ASSISTANT: claude-3-haiku-20240307
+  NEXT_PUBLIC_APP_URL: http://localhost:3000
+  PREVIEW_DOMAIN: localhost:3000
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: adorable-secrets
+  namespace: adorable-system
+type: Opaque
+data:
+  # Base64 encoded secrets - replace with actual value

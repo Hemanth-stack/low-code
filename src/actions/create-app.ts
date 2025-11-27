@@ -3,7 +3,7 @@
 import { getUser } from "@/auth/stack-auth";
 import { appsTable, appUsers } from "@/db/schema";
 import { db } from "@/db/schema";
-import { freestyle } from "@/lib/freestyle";
+import { sandbox } from "@/lib/kubernetes-sandbox";
 import { templates } from "@/lib/templates";
 import { memory, builderAgent } from "@/mastra/agents/builder";
 import { sendMessageWithStreaming } from "@/lib/internal/stream-manager";
@@ -28,7 +28,6 @@ export async function createApp({
 
     console.log("🔍 User details:", { 
       userId: (user as any).userId || (user as any).id,
-      freestyleIdentity: (user as any).freestyleIdentity 
     });
 
     if (!templates[templateId]) {
@@ -39,69 +38,27 @@ export async function createApp({
       );
     }
 
-    // Handle freestyle identity for local development
-    let freestyleIdentity = (user as any).freestyleIdentity;
-    if (!freestyleIdentity && (user as any).serverMetadata) {
-      freestyleIdentity = (user as any).serverMetadata.freestyleIdentity;
-    }
-    
-    if (!freestyleIdentity) {
-      if (process.env.AUTH_DISABLED === 'true') {
-        // For local development, create a freestyle identity if needed
-        try {
-          const gitIdentity = await freestyle.createGitIdentity();
-          freestyleIdentity = gitIdentity.id;
-          console.log('✅ Created freestyle identity for local dev:', freestyleIdentity);
-        } catch (error) {
-          console.error('❌ Failed to create freestyle identity:', error);
-          throw new Error('Failed to create freestyle identity for local development');
-        }
-      } else {
-        console.error('❌ No freestyle identity found');
-        throw new Error('User freestyle identity not found');
-      }
-    }
-
     // Get user ID (handle different user object structures)
     const userId = (user as any).userId || (user as any).id || 'local-user-1';
     console.log("👤 Using userId:", userId);
 
-    startTimer("git", appId);
-    const repo = await freestyle.createGitRepository({
-      name: "Unnamed App",
-      public: true,
-      source: {
-        type: "git",
-        url: templates[templateId].repo,
-      },
+    startTimer("create sandbox", appId);
+    // Create sandbox using Kubernetes
+    const sandboxInfo = await sandbox.createSandbox({
+      repoUrl: templates[templateId].repo,
+      userId: userId,
+      appId: appId,
+      name: initialMessage || "Unnamed App",
     });
-    
-    await freestyle.grantGitPermission({
-      identityId: freestyleIdentity,
-      repoId: repo.repoId,
-      permission: "write",
-    });
-
-    const token = await freestyle.createGitAccessToken({
-      identityId: freestyleIdentity,
-    });
-
-    endTimer("git");
-    console.log("✅ Git repository created:", repo.repoId);
-
-    startTimer("dev server", appId);
-    const { mcpEphemeralUrl, fs } = await freestyle.requestDevServer({
-      repoId: repo.repoId,
-    });
-    endTimer("dev server");
-    console.log("✅ Dev server created");
+    endTimer("create sandbox");
+    console.log("✅ Sandbox created:", sandboxInfo.id);
 
     startTimer("database: create app", appId);
     const app = await db.transaction(async (tx) => {
       const appInsertion = await tx
         .insert(appsTable)
         .values({
-          gitRepo: repo.repoId,
+          gitRepo: `sandbox-${sandboxInfo.id}`, // Reference to sandbox instead of freestyle repo
           name: initialMessage || "Unnamed App",
         })
         .returning();
@@ -112,9 +69,9 @@ export async function createApp({
           appId: appInsertion[0].id,
           userId: userId,
           permissions: "admin",
-          freestyleAccessToken: token.token,
-          freestyleAccessTokenId: token.id,
-          freestyleIdentity: freestyleIdentity,
+          sandboxId: sandboxInfo.id,
+          gitAccessToken: `sandbox-token-${sandboxInfo.id}`,
+          gitAccessTokenId: `sandbox-token-id-${sandboxInfo.id}`,
         })
         .returning();
 
@@ -135,8 +92,19 @@ export async function createApp({
       startTimer("send initial message", appId);
 
       try {
-        // Send the initial message using the same infrastructure as the chat API
-        await sendMessageWithStreaming(builderAgent, app.id, mcpEphemeralUrl, fs, {
+        // Create a mock filesystem interface that matches FreestyleDevServerFilesystem
+        const mockFs = {
+          readFile: async (path: string) => '',
+          writeFile: async (path: string, content: string) => {},
+          readdir: async (path: string) => [],
+          mkdir: async (path: string) => {},
+          rmdir: async (path: string) => {},
+          exists: async (path: string) => false,
+          stat: async (path: string) => ({ isFile: () => false, isDirectory: () => false }),
+        } as any;
+
+        // Send the initial message using the sandbox MCP URL
+        await sendMessageWithStreaming(builderAgent, app.id, sandboxInfo.mcpUrl, mockFs, {
           id: randomUUID(),
           parts: [
             {

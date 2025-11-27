@@ -35,9 +35,9 @@ export const appUsers = pgTable("app_users", {
     .references(() => appsTable.id, { onDelete: "cascade" }),
   createdAt: timestamp("created_at").notNull().defaultNow(),
   permissions: appPermissions("permissions"),
-  freestyleIdentity: text("freestyle_identity").notNull(),
-  freestyleAccessToken: text("freestyle_access_token").notNull(),
-  freestyleAccessTokenId: text("freestyle_access_token_id").notNull(),
+  sandboxId: text("sandbox_id"), // Reference to Kubernetes sandbox
+  gitAccessToken: text("git_access_token"), // For git operations
+  gitAccessTokenId: text("git_access_token_id"), // Token ID for revocation
 });
 
 export const messagesTable = pgTable("messages", {

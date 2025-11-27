@@ -1,0 +1,147 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: adorable-app
+  namespace: adorable-system
+  labels:
+    app: adorable-app
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: adorable-app
+  template:
+    metadata:
+      labels:
+        app: adorable-app
+    spec:
+      containers:
+      - name: adorable-app
+        image: adorable/app:latest
+        env:
+        - name: NODE_ENV
+          value: production
+        - name: DATABASE_URL
+          value: postgresql://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@postgres:5432/$(POSTGRES_DB)
+        - name: POSTGRES_USER
+          valueFrom:
+            configMapKeyRef:
+              name: adorable-config
+              key: POSTGRES_USER
+        - name: POSTGRES_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: adorable-secrets
+              key: POSTGRES_PASSWORD
+        - name: POSTGRES_DB
+          valueFrom:
+            configMapKeyRef:
+              name: adorable-config
+              key: POSTGRES_DB
+        - name: REDIS_URL
+          valueFrom:
+            configMapKeyRef:
+              name: adorable-config
+              key: REDIS_URL
+        - name: ANTHROPIC_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: adorable-secrets
+              key: ANTHROPIC_API_KEY
+        - name: AI_PROVIDER
+          valueFrom:
+            configMapKeyRef:
+              name: adorable-config
+              key: AI_PROVIDER
+        - name: AI_MODEL_CHAT
+          valueFrom:
+            configMapKeyRef:
+              name: adorable-config
+              key: AI_MODEL_CHAT
+        - name: AI_MODEL_CODE
+          valueFrom:
+            configMapKeyRef:
+              name: adorable-config
+              key: AI_MODEL_CODE
+        - name: AI_MODEL_ASSISTANT
+          valueFrom:
+            configMapKeyRef:
+              name: adorable-config
+              key: AI_MODEL_ASSISTANT
+        - name: SANDBOX_MANAGER_URL
+          value: http://sandbox-manager:3003
+        - name: NEXT_PUBLIC_APP_URL
+          valueFrom:
+            configMapKeyRef:
+              name: adorable-config
+              key: NEXT_PUBLIC_APP_URL
+        - name: PREVIEW_DOMAIN
+          valueFrom:
+            configMapKeyRef:
+              name: adorable-config
+              key: PREVIEW_DOMAIN
+        ports:
+        - containerPort: 3000
+        volumeMounts:
+        - name: workspace-storage
+          mountPath: /app/workspace
+        resources:
+          requests:
+            memory: "512Mi"
+            cpu: "250m"
+          limits:
+            memory: "2Gi"
+            cpu: "1000m"
+        livenessProbe:
+          httpGet:
+            path: /
+            port: 3000
+          initialDelaySeconds: 30
+          periodSeconds: 10
+        readinessProbe:
+          httpGet:
+            path: /
+            port: 3000
+          initialDelaySeconds: 5
+          periodSeconds: 5
+      volumes:
+      - name: workspace-storage
+        persistentVolumeClaim:
+          claimName: workspace-pvc
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: adorable-app
+  namespace: adorable-system
+  labels:
+    app: adorable-app
+spec:
+  selector:
+    app: adorable-app
+  ports:
+  - port: 3000
+    targetPort: 3000
+    name: http
+  type: ClusterIP
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: adorable-app
+  namespace: adorable-system
+  annotations:
+    nginx.ingress.kubernetes.io/rewrite-target: /
+    nginx.ingress.kubernetes.io/ssl-redirect: "false"
+spec:
+  rules:
+  - host: adorable.local
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: adorable-app
+            port:
+              number: 3000

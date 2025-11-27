@@ -1,5 +1,3 @@
-import { FreestyleSandboxes } from "freestyle-sandboxes";
-
-export const freestyle = new FreestyleSandboxes({
-  apiKey: process.env.FREESTYLE_API_KEY!,
-});
+// This file has been deprecated and replaced with kubernetes-sandbox.ts
+// Re-export the freestyle interface for backward compatibility
+export { freestyle } from './kubernetes-sandbox';
