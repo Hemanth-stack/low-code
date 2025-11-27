@@ -1,7 +1,7 @@
 import { SYSTEM_MESSAGE } from "@/lib/system-optimized";
 import { anthropic } from "@ai-sdk/anthropic";
 import { Agent } from "@mastra/core/agent";
-import { getMemory } from "@/lib/memory";
+import { getMemory } from "@/lib/memory-fixed"; // ✅ Use working memory
 import { todoTool } from "@/tools/todo-tool";
 
 export const memory = getMemory();

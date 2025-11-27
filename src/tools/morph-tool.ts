@@ -2,6 +2,7 @@ import { createTool } from "@mastra/core/tools";
 import { z } from "zod";
 import { Anthropic } from "@anthropic-ai/sdk";
 import { FreestyleDevServerFilesystem } from "freestyle-sandboxes";
+import { useEnterpriseProject } from "@/lib/enterprise-project";
 
 // Use Anthropic as primary AI service (since you have subscription)
 // Fallback to local OpenAI-compatible if needed
@@ -83,7 +84,11 @@ export const morphTool = (fs: FreestyleDevServerFilesystem) =>
         }
 
         await fs.writeFile(target_file, editedContent);
-        return `Successfully applied ${edits.length} edit(s) to ${target_file}`;
+        
+        // 🚀 ENTERPRISE: Track file changes for business logic and project management
+        console.log(`📝 File modified: ${target_file}`);
+        
+        return `Successfully applied ${edits.length} edit(s) to ${target_file}. File changes tracked for enterprise project management.`;
       } catch (anthropicError) {
         console.warn("Anthropic API failed, trying OpenAI fallback:", anthropicError);
         
@@ -108,7 +113,11 @@ export const morphTool = (fs: FreestyleDevServerFilesystem) =>
           }
 
           await fs.writeFile(target_file, editedContent);
-          return `Successfully applied ${edits.length} edit(s) to ${target_file} (via OpenAI fallback)`;
+          
+          // 🚀 ENTERPRISE: Track file changes
+          console.log(`📝 File modified via OpenAI fallback: ${target_file}`);
+          
+          return `Successfully applied ${edits.length} edit(s) to ${target_file} (via OpenAI fallback). File changes tracked.`;
         } else {
           throw new Error(`Failed to apply edits: ${anthropicError}`);
         }

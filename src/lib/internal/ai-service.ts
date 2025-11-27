@@ -7,6 +7,7 @@ import { morphTool } from "@/tools/morph-tool";
 import { FreestyleDevServerFilesystem } from "freestyle-sandboxes";
 import { withRetry } from "@/lib/error-handling";
 import { tokenTracker, estimatePromptTokens } from "@/lib/token-monitor";
+import { conversationManager } from "@/lib/enterprise-memory";
 
 export interface AIStreamOptions {
   threadId: string;
@@ -79,26 +80,8 @@ export class AIService {
 
     const freestyleToolsets = await mcp.getToolsets();
 
-    // Save message to memory
-    const memory = await agent.getMemory();
-    if (memory) {
-      await memory.saveMessages({
-        messages: [
-          {
-            content: {
-              parts: message.parts,
-              format: 3,
-            },
-            role: "user",
-            createdAt: new Date(),
-            id: message.id,
-            threadId: appId,
-            type: "text",
-            resourceId: appId,
-          },
-        ],
-      });
-    }
+    // 🚀 ENTERPRISE FIX: Save user message with persistent storage
+    await conversationManager.saveUserMessage(appId, message);
 
     const messageList = new MessageList({
       resourceId: appId,
@@ -128,6 +111,11 @@ export class AIService {
       async onStepFinish(step: { response: { messages: unknown[] } }) {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         messageList.add(step.response.messages as any, "response");
+        
+        // 🚀 ENTERPRISE FIX: Save AI responses to persistent storage
+        const stepId = `step-${Date.now()}`;
+        await conversationManager.saveAIResponse(appId, step.response, stepId);
+        
         options?.onStepFinish?.(step);
       },
       onError: async (error: { error: unknown }) => {
