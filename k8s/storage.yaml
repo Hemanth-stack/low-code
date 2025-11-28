@@ -31,7 +31,7 @@ metadata:
   namespace: adorable-system
 spec:
   accessModes:
-    - ReadWriteMany
+    - ReadWriteOnce  # Changed from ReadWriteMany for compatibility
   resources:
     requests:
       storage: 50Gi

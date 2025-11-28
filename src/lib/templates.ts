@@ -4,17 +4,17 @@ export const templates: Record<
 > = {
   nextjs: {
     name: "Next.js",
-    repo: "https://github.com/freestyle-sh/freestyle-base-nextjs-shadcn",
+    repo: "https://github.com/vercel/next.js/tree/canary/examples/with-tailwindcss",
     logo: "/logos/next.svg",
   },
   vite: {
     name: "React Vite",
-    repo: "https://github.com/freestyle-sh/freestyle-base-vite-react-typescript-swc",
+    repo: "https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts",
     logo: "/logos/vite.svg",
   },
   expo: {
     name: "Expo",
-    repo: "https://github.com/freestyle-sh/freestyle-expo",
+    repo: "https://github.com/expo/expo/tree/main/templates/expo-template-default",
     logo: "/logos/expo.svg",
   },
 };

@@ -92,9 +92,10 @@ services:
       - AI_MODEL_CHAT=claude-3-5-sonnet-20241022
       - AI_MODEL_CODE=claude-3-5-sonnet-20241022
       - AI_MODEL_ASSISTANT=claude-3-haiku-20240307
-      - FREESTYLE_API_KEY=${FREESTYLE_API_KEY}
+      # - FREESTYLE_API_KEY=${FREESTYLE_API_KEY} # Removed - using Kubernetes sandbox
       - NEXT_PUBLIC_AUTH_URL=http://localhost:3001
       - NEXT_PUBLIC_APP_URL=http://localhost:3000
+      - SANDBOX_MANAGER_URL=http://sandbox-manager:3003
       - PREVIEW_DOMAIN=localhost:3000
     volumes:
       - ./workspace:/app/workspace

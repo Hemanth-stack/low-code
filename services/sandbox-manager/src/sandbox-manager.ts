@@ -3,6 +3,7 @@ import { GitRepository, GitRepositoryInfo } from './git-repository';
 import { logger } from './logger';
 import { config } from './config';
 import { v4 as uuidv4 } from 'uuid';
+import { SandboxDatabase } from './database';
 
 export interface SandboxInfo {
   id: string;
@@ -24,12 +25,14 @@ export interface CreateSandboxRequest {
 }
 
 export class SandboxManager {
-  private sandboxes: Map<string, SandboxInfo> = new Map();
+  private database: SandboxDatabase;
   
   constructor(
     private k8sApi: KubernetesApi,
     private gitRepo: GitRepository
-  ) {}
+  ) {
+    this.database = new SandboxDatabase();
+  }
 
   async createSandbox(request: CreateSandboxRequest): Promise<SandboxInfo> {
     const sandboxId = uuidv4();
@@ -53,7 +56,8 @@ export class SandboxManager {
         createdAt: new Date()
       };
 
-      this.sandboxes.set(sandboxId, sandbox);
+      // Save to database instead of in-memory map
+      await this.database.createSandbox(sandbox);
 
       // Create Kubernetes resources
       await this.deployToKubernetes(sandbox);
@@ -61,8 +65,12 @@ export class SandboxManager {
       return sandbox;
     } catch (error) {
       logger.error(`Failed to create sandbox ${sandboxId}:`, error);
-      // Cleanup on failure
-      this.sandboxes.delete(sandboxId);
+      // Cleanup on failure - remove from database
+      try {
+        await this.database.deleteSandbox(sandboxId);
+      } catch (dbError) {
+        logger.error(`Failed to cleanup sandbox ${sandboxId} from database:`, dbError);
+      }
       throw error;
     }
   }
@@ -84,15 +92,15 @@ export class SandboxManager {
       const isReady = await this.k8sApi.waitForDeployment(sandbox.namespace, `sandbox-${sandbox.id}`);
       
       if (isReady) {
-        sandbox.status = 'ready';
-        sandbox.mcpUrl = `http://sandbox-${sandbox.id}.${sandbox.namespace}.svc.cluster.local:3001`;
+        const mcpUrl = `http://sandbox-${sandbox.id}.${sandbox.namespace}.svc.cluster.local:3001`;
+        await this.database.updateSandboxStatus(sandbox.id, 'ready', sandbox.url, mcpUrl);
         logger.info(`Sandbox ${sandbox.id} is ready`);
       } else {
-        sandbox.status = 'error';
+        await this.database.updateSandboxStatus(sandbox.id, 'error');
         logger.error(`Sandbox ${sandbox.id} failed to become ready`);
       }
     } catch (error) {
-      sandbox.status = 'error';
+      await this.database.updateSandboxStatus(sandbox.id, 'error');
       logger.error(`Failed to deploy sandbox ${sandbox.id} to Kubernetes:`, error);
       throw error;
     }
@@ -127,6 +135,23 @@ export class SandboxManager {
             }
           },
           spec: {
+            initContainers: [
+              {
+                name: 'workspace-setup',
+                image: 'busybox:1.35',
+                command: ['sh', '-c'],
+                args: [`
+                  mkdir -p /workspace/${sandbox.id} && 
+                  chown -R 1000:1000 /workspace/${sandbox.id}
+                `],
+                volumeMounts: [
+                  {
+                    name: 'workspace',
+                    mountPath: '/workspace'
+                  }
+                ]
+              }
+            ],
             containers: [
               {
                 name: 'dev-server',
@@ -148,7 +173,8 @@ export class SandboxManager {
                 volumeMounts: [
                   {
                     name: 'workspace',
-                    mountPath: '/workspace'
+                    mountPath: '/workspace',
+                    subPath: sandbox.id  // Isolate each sandbox workspace
                   }
                 ],
                 resources: {
@@ -175,7 +201,8 @@ export class SandboxManager {
                 volumeMounts: [
                   {
                     name: 'workspace',
-                    mountPath: '/workspace'
+                    mountPath: '/workspace',
+                    subPath: sandbox.id  // Isolate each sandbox workspace
                   }
                 ],
                 resources: {
@@ -193,9 +220,8 @@ export class SandboxManager {
             volumes: [
               {
                 name: 'workspace',
-                hostPath: {
-                  path: sandbox.repository.localPath,
-                  type: 'Directory'
+                persistentVolumeClaim: {
+                  claimName: 'workspace-pvc'
                 }
               }
             ]
@@ -240,13 +266,14 @@ export class SandboxManager {
   }
 
   async deleteSandbox(sandboxId: string): Promise<void> {
-    const sandbox = this.sandboxes.get(sandboxId);
+    const sandbox = await this.getSandbox(sandboxId);
     if (!sandbox) {
       throw new Error(`Sandbox ${sandboxId} not found`);
     }
 
     try {
-      sandbox.status = 'stopping';
+      // Update status to stopping
+      await this.database.updateSandboxStatus(sandboxId, 'stopping');
       
       // Delete Kubernetes namespace (this will delete all resources in it)
       await this.k8sApi.deleteNamespace(sandbox.namespace);
@@ -254,8 +281,8 @@ export class SandboxManager {
       // Delete git repository
       await this.gitRepo.deleteRepository(sandbox.repository.id);
       
-      // Remove from memory
-      this.sandboxes.delete(sandboxId);
+      // Remove from database
+      await this.database.deleteSandbox(sandboxId);
       
       logger.info(`Successfully deleted sandbox ${sandboxId}`);
     } catch (error) {
@@ -265,15 +292,50 @@ export class SandboxManager {
   }
 
   async getSandbox(sandboxId: string): Promise<SandboxInfo | null> {
-    return this.sandboxes.get(sandboxId) || null;
+    const record = await this.database.getSandbox(sandboxId);
+    if (!record) return null;
+    
+    // Convert database record to SandboxInfo
+    return {
+      id: record.id,
+      userId: record.user_id,
+      appId: record.app_id,
+      repository: { 
+        id: record.id, 
+        url: record.repo_url, 
+        name: `sandbox-${record.id}`,
+        localPath: `/app/workspace/${record.id}`
+      },
+      namespace: record.namespace,
+      url: record.url || '',
+      status: record.status === 'stopped' ? 'stopping' : record.status,
+      createdAt: record.created_at,
+      mcpUrl: record.mcp_url || undefined,
+    };
   }
 
   async listUserSandboxes(userId: string): Promise<SandboxInfo[]> {
-    return Array.from(this.sandboxes.values()).filter(s => s.userId === userId);
+    const records = await this.database.getSandboxesByUser(userId);
+    return records.map(record => ({
+      id: record.id,
+      userId: record.user_id,
+      appId: record.app_id,
+      repository: { 
+        id: record.id, 
+        url: record.repo_url, 
+        name: `sandbox-${record.id}`,
+        localPath: `/app/workspace/${record.id}`
+      },
+      namespace: record.namespace,
+      url: record.url || '',
+      status: record.status === 'stopped' ? 'stopping' : record.status,
+      createdAt: record.created_at,
+      mcpUrl: record.mcp_url || undefined,
+    }));
   }
 
   async getProxyUrl(sandboxId: string): Promise<string | null> {
-    const sandbox = this.sandboxes.get(sandboxId);
+    const sandbox = await this.getSandbox(sandboxId);
     if (!sandbox || sandbox.status !== 'ready') {
       return null;
     }

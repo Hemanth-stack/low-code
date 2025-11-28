@@ -4,7 +4,7 @@ import { createResumableStreamContext } from "resumable-stream";
 import { redis, redisPublisher } from "./redis";
 import { AIService } from "./ai-service";
 import { Agent } from "@mastra/core/agent";
-import { FreestyleDevServerFilesystem } from "freestyle-sandboxes";
+import { SandboxFilesystem } from "@/lib/types/sandbox";
 
 const streamContext = createResumableStreamContext({
   waitUntil: after,
@@ -224,7 +224,7 @@ export async function sendMessageWithStreaming(
   agent: Agent,
   appId: string,
   mcpUrl: string,
-  fs: FreestyleDevServerFilesystem,
+  fs: SandboxFilesystem,
   message: UIMessage
 ) {
   const controller = new AbortController();

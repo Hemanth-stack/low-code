@@ -11,11 +11,15 @@ if ! command -v kubectl &> /dev/null; then
     exit 1
 fi
 
-# Check if docker is available for building images
-if ! command -v docker &> /dev/null; then
-    echo "❌ Docker is not installed. Please install Docker first."
+# Check if .env file exists and setup environment
+if [ ! -f .env ]; then
+    echo "❌ .env file not found. Please create one with required environment variables."
+    echo "Required variables: ANTHROPIC_API_KEY"
     exit 1
 fi
+
+echo "🔧 Setting up environment..."
+./setup-k8s-env.sh
 
 # Build application image
 echo "🔨 Building main application image..."
@@ -54,6 +58,10 @@ kubectl wait --for=condition=available deployment/redis -n adorable-system --tim
 
 # Deploy sandbox manager
 kubectl apply -f k8s/sandbox-manager.yaml
+
+# Apply network policies for security
+echo "🔒 Applying network policies..."
+kubectl apply -f k8s/network-policy.yaml
 
 # Wait for sandbox manager to be ready
 echo "⏳ Waiting for sandbox manager to be ready..."

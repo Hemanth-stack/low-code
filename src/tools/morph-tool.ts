@@ -1,23 +1,15 @@
 import { createTool } from "@mastra/core/tools";
 import { z } from "zod";
 import { Anthropic } from "@anthropic-ai/sdk";
-import { FreestyleDevServerFilesystem } from "freestyle-sandboxes";
+import { SandboxFilesystem } from "@/lib/types/sandbox";
 import { useEnterpriseProject } from "@/lib/enterprise-project";
 
 // Use Anthropic as primary AI service (since you have subscription)
-// Fallback to local OpenAI-compatible if needed
 const anthropic = new Anthropic({
   apiKey: process.env.ANTHROPIC_API_KEY || "",
 });
 
-// Optional: Keep OpenAI client as fallback for specific use cases
-const useOpenAI = process.env.MORPH_API_KEY || process.env.OPENAI_API_KEY;
-const openai = useOpenAI ? new (await import("openai")).default({
-  apiKey: useOpenAI,
-  baseURL: process.env.OPENAI_BASE_URL || "https://api.openai.com/v1",
-}) : null;
-
-export const morphTool = (fs: FreestyleDevServerFilesystem) =>
+export const morphTool = (fs: SandboxFilesystem) =>
   createTool({
     id: "edit_file",
     description:
@@ -90,37 +82,8 @@ export const morphTool = (fs: FreestyleDevServerFilesystem) =>
         
         return `Successfully applied ${edits.length} edit(s) to ${target_file}. File changes tracked for enterprise project management.`;
       } catch (anthropicError) {
-        console.warn("Anthropic API failed, trying OpenAI fallback:", anthropicError);
-        
-        // Fallback to OpenAI if available
-        if (openai) {
-          const instructions = `Apply edits: ${edits.map(e => `"${e.oldText}" -> "${e.newText}"`).join(', ')}`;
-          const editSnippet = edits.map(edit => `${edit.oldText} -> ${edit.newText}`).join('\n');
-          
-          const response = await openai.chat.completions.create({
-            model: "gpt-4",
-            messages: [
-              {
-                role: "user",
-                content: `<instruction>${instructions}</instruction>\n<code>${file}</code>\n<update>${editSnippet}</update>`,
-              },
-            ],
-          });
-
-          const editedContent = response.choices[0]?.message?.content;
-          if (!editedContent) {
-            throw new Error("No content returned from OpenAI");
-          }
-
-          await fs.writeFile(target_file, editedContent);
-          
-          // 🚀 ENTERPRISE: Track file changes
-          console.log(`📝 File modified via OpenAI fallback: ${target_file}`);
-          
-          return `Successfully applied ${edits.length} edit(s) to ${target_file} (via OpenAI fallback). File changes tracked.`;
-        } else {
-          throw new Error(`Failed to apply edits: ${anthropicError}`);
-        }
+        console.error("Failed to apply edits with Anthropic:", anthropicError);
+        throw new Error(`Failed to apply edits: ${anthropicError}`);
       }
     },
   });

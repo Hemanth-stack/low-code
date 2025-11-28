@@ -2,10 +2,8 @@
 
 import { requestDevServer as requestDevServerInner } from "./webview-actions";
 import "./loader.css";
-import {
-  FreestyleDevServer,
-  FreestyleDevServerHandle,
-} from "freestyle-sandboxes/react/dev-server";
+import { KubernetesDevServer } from "./kubernetes-dev-server";
+import { DevServerHandle } from "@/lib/types/sandbox";
 import { useRef } from "react";
 import { Button } from "./ui/button";
 import { RefreshCwIcon } from "lucide-react";
@@ -21,7 +19,7 @@ export default function WebView(props: {
     return requestDevServerInner({ repoId });
   }
 
-  const devServerRef = useRef<FreestyleDevServerHandle>(null);
+  const devServerRef = useRef<DevServerHandle>(null);
 
   return (
     <div className="flex flex-col overflow-hidden h-screen border-l transition-opacity duration-700 mt-[2px]">
@@ -35,24 +33,38 @@ export default function WebView(props: {
         </Button>
         <ShareButton domain={props.domain} appId={props.appId} />
       </div>
-      <FreestyleDevServer
+      <KubernetesDevServer
         ref={devServerRef}
         actions={{ requestDevServer }}
         repoId={props.repo}
-        loadingComponent={({ iframeLoading, devCommandRunning }) =>
-          !devCommandRunning && (
+        loadingComponent={({ iframeLoading, devCommandRunning }: { iframeLoading: boolean; devCommandRunning: boolean }) => {
+          if (devCommandRunning) {
+            return (
+              <div className="flex items-center justify-center h-full">
+                <div>
+                  <div className="text-center">
+                    {iframeLoading ? "JavaScript Loading" : "Starting Kubernetes Sandbox"}
+                  </div>
+                  <div>
+                    <div className="loader"></div>
+                  </div>
+                </div>
+              </div>
+            );
+          }
+          return (
             <div className="flex items-center justify-center h-full">
               <div>
                 <div className="text-center">
-                  {iframeLoading ? "JavaScript Loading" : "Starting VM"}
+                  {iframeLoading ? "JavaScript Loading" : "Starting Kubernetes Sandbox"}
                 </div>
                 <div>
                   <div className="loader"></div>
                 </div>
               </div>
             </div>
-          )
-        }
+          );
+        }}
       />
     </div>
   );

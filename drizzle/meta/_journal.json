@@ -8,6 +8,13 @@
       "when": 1764166718616,
       "tag": "0000_heavy_patriot",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1764310115979,
+      "tag": "0001_unknown_gauntlet",
+      "breakpoints": true
     }
   ]
 }

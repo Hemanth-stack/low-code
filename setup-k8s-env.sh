@@ -33,10 +33,15 @@ JWT_SECRET_B64=$(echo -n "adorable-jwt-secret-$(openssl rand -hex 16)" | base64)
 SESSION_SECRET_B64=$(echo -n "adorable-session-secret-$(openssl rand -hex 16)" | base64)
 
 # Update the config file with base64 encoded secrets
-sed -i.bak "s|POSTGRES_PASSWORD:.*|POSTGRES_PASSWORD: $POSTGRES_PASSWORD_B64|g" k8s/config.yaml
-sed -i.bak "s|ANTHROPIC_API_KEY:.*|ANTHROPIC_API_KEY: $ANTHROPIC_API_KEY_B64|g" k8s/config.yaml
-sed -i.bak "s|JWT_SECRET:.*|JWT_SECRET: $JWT_SECRET_B64|g" k8s/config.yaml
-sed -i.bak "s|SESSION_SECRET:.*|SESSION_SECRET: $SESSION_SECRET_B64|g" k8s/config.yaml
+cp k8s/config.yaml k8s/config.yaml.bak
+
+# Use envsubst for safer variable substitution
+export POSTGRES_PASSWORD_PLACEHOLDER="$POSTGRES_PASSWORD_B64"
+export ANTHROPIC_API_KEY_PLACEHOLDER="$ANTHROPIC_API_KEY_B64"
+export JWT_SECRET_PLACEHOLDER="$JWT_SECRET_B64"
+export SESSION_SECRET_PLACEHOLDER="$SESSION_SECRET_B64"
+
+envsubst < k8s/config.yaml.bak > k8s/config.yaml
 
 # Remove backup file
 rm k8s/config.yaml.bak

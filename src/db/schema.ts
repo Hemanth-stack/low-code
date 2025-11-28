@@ -57,3 +57,26 @@ export const appDeployments = pgTable("app_deployments", {
   deploymentId: text("deployment_id").notNull(),
   commit: text("commit").notNull(), // sha of the commit
 });
+
+export const sandboxStatus = pgEnum("sandbox_status", [
+  "creating",
+  "ready",
+  "error",
+  "stopping",
+  "stopped",
+]);
+
+export const sandboxesTable = pgTable("sandboxes", {
+  id: text("id").primaryKey(), // Kubernetes sandbox ID
+  userId: text("user_id").notNull(),
+  appId: uuid("app_id")
+    .notNull()
+    .references(() => appsTable.id, { onDelete: "cascade" }),
+  repoUrl: text("repo_url").notNull(),
+  namespace: text("namespace").notNull(),
+  url: text("url"),
+  mcpUrl: text("mcp_url"),
+  status: sandboxStatus("status").notNull().default("creating"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});

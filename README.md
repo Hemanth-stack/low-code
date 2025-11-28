@@ -21,9 +21,8 @@ For guidance on building app builders with AI, see the [Freestyle guide on Build
 
 - Node.js
 - PostgreSQL database ([Neon](https://neon.tech) is easy and has a good free tier)
-- Redis (for caching and session management)
+- Redis (for caching and session management)  
 - Anthropic API key
-- Freestyle API key
 - Morph API key (optional)
 
 ### Installation
@@ -41,9 +40,14 @@ For guidance on building app builders with AI, see the [Freestyle guide on Build
    npm install
    ```
 
-3. Get a Freestyle API key
+3. Set up Kubernetes cluster (for sandbox management)
 
-   Head to [our API keys page](https://admin.freestyle.sh/dashboard/api-tokens) to get yours. We're totally free to use right now!
+   For local development, you can use Docker Desktop with Kubernetes enabled, or use a tool like minikube:
+
+   ```bash
+   # Enable Kubernetes in Docker Desktop, or use minikube
+   minikube start
+   ```
 
 4. Set up environment variables:
    Create a `.env` file in the root directory with the following variables:
@@ -55,8 +59,11 @@ For guidance on building app builders with AI, see the [Freestyle guide on Build
    # Anthropic API
    ANTHROPIC_API_KEY=your_anthropic_api_key
 
-   # Freestyle API
-   FREESTYLE_API_KEY=your_freestyle_api_key
+   # Kubernetes Sandbox Manager
+   SANDBOX_MANAGER_URL=http://localhost:3003
+
+   # Preview Domain (optional, for production)
+   PREVIEW_DOMAIN=your-domain.com
    ```
 
 5. Initialize the database:
@@ -95,9 +102,13 @@ STACK_SECRET_SERVER_KEY=<your-secret-server-key>
 
 7. Add a Preview Domain (optional)
 
-Go to the [Freestyle dashboard](https://admin.freestyle.sh/dashboard/domains) and verify a new domain. Then follow the [DNS Instructions](https://docs.freestyle.sh/web/deploy-to-custom-domain) to point your domain to Freestyle.
+For production deployments, you can configure a custom domain for user app previews. Add the following environment variable to your `.env` file:
 
-Finally, add the following environment variable to your `.env` file:
+```env
+PREVIEW_DOMAIN=<your-domain> # formatted like adorable.app
+```
+
+Note: Unlike the original Freestyle integration, this now uses your own Kubernetes infrastructure for hosting user applications.
 
 ```env
 PREVIEW_DOMAIN=<your-domain> # formatted like adorable.app
@@ -113,7 +124,17 @@ MORPH_API_KEY=<your-morph-api-key>
 
 This automatically enables the Morph fast edit tool which provides faster code modifications.
 
-9. Run the development server:
+9. Deploy the Kubernetes infrastructure:
+
+   ```bash
+   # Setup Kubernetes environment
+   ./setup-k8s-env.sh
+
+   # Deploy to Kubernetes  
+   ./deploy-k8s.sh
+   ```
+
+   Or for local development:
 
    ```bash
    npm run dev
@@ -127,17 +148,25 @@ This automatically enables the Morph fast edit tool which provides faster code m
 
 ## Deployment
 
-For production deployment:
+For production deployment using Kubernetes:
+
+```bash
+# Build and deploy to Kubernetes cluster
+./deploy-k8s.sh
+```
+
+For local development with Docker Compose:
+
+```bash
+# Start all services including sandbox manager
+docker-compose up
+```
+
+Or use traditional development:
 
 ```bash
 npm run build
 npm run start
-```
-
-Or use the included deployment script:
-
-```bash
-./deploy.sh
 ```
 
 8S7aXu2LxtKCbqaM3MVJnu-Ez769PbNTRfpNxaF1gqi4n7qouyZscqiim1RpY14U8Sj

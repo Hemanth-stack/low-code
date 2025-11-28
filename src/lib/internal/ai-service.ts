@@ -4,7 +4,7 @@ import { Agent } from "@mastra/core/agent";
 import { MessageList } from "@mastra/core/agent";
 import { builderAgent } from "@/mastra/agents/builder";
 import { morphTool } from "@/tools/morph-tool";
-import { FreestyleDevServerFilesystem } from "freestyle-sandboxes";
+import { SandboxFilesystem } from "@/lib/types/sandbox";
 import { withRetry } from "@/lib/error-handling";
 import { tokenTracker, estimatePromptTokens } from "@/lib/token-monitor";
 import { conversationManager } from "@/lib/enterprise-memory";
@@ -65,7 +65,7 @@ export class AIService {
     agent: Agent,
     appId: string,
     mcpUrl: string,
-    fs: FreestyleDevServerFilesystem,
+    fs: SandboxFilesystem,
     message: UIMessage,
     options?: Partial<AIStreamOptions>
   ): Promise<AIResponse> {
@@ -78,7 +78,7 @@ export class AIService {
       },
     });
 
-    const freestyleToolsets = await mcp.getToolsets();
+    const mcpToolsets = await mcp.getToolsets();
 
     // 🚀 ENTERPRISE FIX: Save user message with persistent storage
     await conversationManager.saveUserMessage(appId, message);
@@ -102,7 +102,7 @@ export class AIService {
               },
             }
           : {}),
-        ...freestyleToolsets,
+        ...mcpToolsets,
       },
       async onChunk() {
         options?.onChunk?.();

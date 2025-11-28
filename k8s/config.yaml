@@ -27,4 +27,8 @@ metadata:
   namespace: adorable-system
 type: Opaque
 data:
-  # Base64 encoded secrets - replace with actual value
+  # Base64 encoded secrets - replace with actual values
+  POSTGRES_PASSWORD: POSTGRES_PASSWORD_PLACEHOLDER
+  ANTHROPIC_API_KEY: ANTHROPIC_API_KEY_PLACEHOLDER
+  JWT_SECRET: JWT_SECRET_PLACEHOLDER
+  SESSION_SECRET: SESSION_SECRET_PLACEHOLDER

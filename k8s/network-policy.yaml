@@ -1,0 +1,38 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: sandbox-network-policy
+  namespace: adorable-sandbox
+spec:
+  podSelector: {}
+  policyTypes:
+  - Ingress
+  - Egress
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          name: adorable-system
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          name: adorable-sandbox
+  egress:
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          name: adorable-system
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          name: adorable-sandbox
+  - to: []  # Allow external access for package downloads
+    ports:
+    - protocol: TCP
+      port: 80
+    - protocol: TCP
+      port: 443
+    - protocol: TCP
+      port: 53
+    - protocol: UDP
+      port: 53
